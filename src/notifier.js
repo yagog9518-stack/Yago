@@ -23,6 +23,28 @@ export function formatSignal(s) {
   ].join('\n');
 }
 
+const sign = (n) => `${n >= 0 ? '+' : ''}${n.toFixed(2).replace('.', ',')}%`;
+
+// Mensagens de saída: o momento de vender (ou encerrar uma operação vendida)
+export function formatExit(s, type) {
+  const name = `*${s.symbol.replace('USDT', '/USDT')}*`;
+  const sair = s.side === 'LONG' ? 'VENDER' : 'ENCERRAR A VENDA (recomprar)';
+  const ref = `Entrada: ${fmt(s.entry)}  |  ${s.strategy}`;
+  if (type === 'protect') {
+    return [`🛡️ ${name} — PROTEJA A OPERAÇÃO`,
+      `O preço andou a seu favor. Mova o stop para o preço de entrada: *${fmt(s.entry)}*.`,
+      'Assim, no pior caso, você sai no zero a zero.', '', `Alvo continua em ${fmt(s.target)}`, ref].join('\n');
+  }
+  const head = {
+    ALVO: `💰 ${name} — HORA DE ${sair}: alvo atingido`,
+    STOP: s.protected ? `🛡️ ${name} — ${sair}: voltou ao preço de entrada` : `🛑 ${name} — ${sair}: stop atingido`,
+    SAIDA: `⚠️ ${name} — SINAL DE SAÍDA: considere ${sair.toLowerCase()} agora`,
+    EXPIRADO: `⏳ ${name} — oportunidade expirou: considere ${sair.toLowerCase()}`,
+  }[s.status];
+  return [head, '', `Preço de saída: *${fmt(s.exitPrice)}*`, `Resultado: *${sign(s.resultPct)}*`,
+    `Motivo: ${s.exitReason}`, '', ref].join('\n');
+}
+
 export function createNotifier(cfg, log) {
   const channels = [];
 

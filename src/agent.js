@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { analyze } from './strategies.js';
-import { formatSignal } from './notifier.js';
+import { formatSignal, formatExit } from './notifier.js';
+import { updatePositions, performance } from './positions.js';
 
 const INTERVAL_MS = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '30m': 18e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
-const EXPIRE_CANDLES = 48;
 
 export function createAgent({ cfg, market, notifier, dataDir }) {
   const bus = new EventEmitter();
@@ -29,33 +29,25 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
   const startedAt = Date.now();
 
   function computeStats() {
-    const closed = state.signals.filter((s) => s.status === 'ALVO' || s.status === 'STOP');
-    const wins = closed.filter((s) => s.status === 'ALVO').length;
     state.stats = {
       total: state.signals.length,
       open: state.signals.filter((s) => s.status === 'ABERTO').length,
-      wins, losses: closed.length - wins,
-      winRate: closed.length ? (wins / closed.length) * 100 : null,
       last24h: state.signals.filter((s) => s.createdAt > Date.now() - 864e5).length,
+      ...performance(state.signals),
     };
   }
 
-  // Atualiza o resultado dos sinais em aberto com base nos candles posteriores
-  function trackOutcomes(symbol, candles) {
-    for (const s of state.signals) {
-      if (s.symbol !== symbol || s.status !== 'ABERTO') continue;
-      const after = candles.filter((c) => c.openTime > s.time);
-      for (const c of after) {
-        const hitStop = s.side === 'LONG' ? c.low <= s.stop : c.high >= s.stop;
-        const hitTarget = s.side === 'LONG' ? c.high >= s.target : c.low <= s.target;
-        if (hitStop) { s.status = 'STOP'; s.closedAt = c.closeTime; break; } // conservador: stop primeiro
-        if (hitTarget) { s.status = 'ALVO'; s.closedAt = c.closeTime; break; }
-      }
-      if (s.status === 'ABERTO' && after.length >= EXPIRE_CANDLES) s.status = 'EXPIRADO';
-      if (s.status !== 'ABERTO') {
-        log(`${s.symbol} ${s.strategy}: ${s.status === 'ALVO' ? 'atingiu o ALVO ✅' : s.status === 'STOP' ? 'atingiu o STOP ❌' : 'expirou'}`);
-        bus.emit('update', s);
-      }
+  const EXIT_LOG = { ALVO: 'atingiu o ALVO ✅ hora de vender', STOP: 'atingiu o STOP ❌ hora de sair',
+    SAIDA: 'sinal de SAÍDA ⚠️ o mercado virou', EXPIRADO: 'expirou ⏳', ZERO: 'voltou à entrada 🛡️ saída no zero a zero' };
+
+  // Decide o momento de vender/sair de cada oportunidade aberta e avisa
+  function trackOutcomes(symbol, candles, fresh) {
+    for (const ev of updatePositions(state.signals, symbol, candles, fresh)) {
+      const s = ev.signal;
+      if (ev.type === 'protect') log(`${s.symbol}: andou a favor, mova o stop para a entrada 🛡️`, 'signal');
+      else log(`${s.symbol} ${s.strategy}: ${EXIT_LOG[s.status === 'STOP' && s.protected ? 'ZERO' : s.status]} (${s.resultPct >= 0 ? '+' : ''}${s.resultPct.toFixed(2)}%)`, 'signal');
+      bus.emit('update', s);
+      notifier.send(formatExit(s, ev.type));
     }
   }
 
@@ -76,8 +68,8 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
     for (const symbol of symbols) {
       try {
         const candles = await market.candles(symbol, cfg.interval, 300);
-        trackOutcomes(symbol, candles);
         const { snapshot, signals } = analyze(symbol, candles);
+        trackOutcomes(symbol, candles, signals);
         if (snapshot) state.market[symbol] = { ...snapshot, ...tickers[symbol], spark: candles.slice(-48).map((c) => c.close) };
 
         for (const sig of signals) {

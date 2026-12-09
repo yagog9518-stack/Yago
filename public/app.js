@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 let state = { signals: [], market: {}, stats: {}, status: {}, logs: [] };
 let filter = 'all';
 const seen = new Set();
+const STATUS = { ABERTO: 'ABERTA', ALVO: 'ALVO ✓', STOP: 'STOP', SAIDA: 'SAÍDA', EXPIRADO: 'EXPIRADA' };
 
 const fmt = (n) => {
   if (!Number.isFinite(n)) return '—';
@@ -41,15 +42,16 @@ function renderSignals() {
         <span class="sym">${pair(esc(s.symbol))}</span>
         <span class="side-tag">${long ? '▲ COMPRA' : '▼ VENDA'}</span>
         <span class="strat">${esc(s.strategy)} · ${esc(s.interval || '')}</span>
-        <span class="st ${s.status}">${s.status}</span>
+        <span class="st ${s.status}">${STATUS[s.status] || s.status}</span>${s.protected && s.status === 'ABERTO' ? '<span class="st prot">🛡 PROTEGIDA</span>' : ''}
         <span class="when mono">${ago(s.createdAt)}</span>
       </div>
       <div class="score"><div class="bar"><i style="width:${s.score}%"></i></div><span class="mono">${s.score}/100</span></div>
       <div class="levels mono">
         <div><label>Entrada</label><b>${fmt(s.entry)}</b></div>
         <div><label>Alvo</label><b class="up">${fmt(s.target)}</b><em class="up">${long ? '+' : '−'}${s.targetPct.toFixed(2)}%</em></div>
-        <div><label>Stop</label><b class="down">${fmt(s.stop)}</b><em class="down">${long ? '−' : '+'}${s.riskPct.toFixed(2)}%</em></div>
+        <div><label>Stop</label><b class="down">${fmt(s.stop)}</b>${s.protected ? '<em>na entrada</em>' : `<em class="down">${long ? '−' : '+'}${s.riskPct.toFixed(2)}%</em>`}</div>
       </div>
+      ${s.status !== 'ABERTO' && s.resultPct != null ? `<div class="exit ${s.resultPct >= 0 ? 'up' : 'down'}"><b>${long ? 'Venda' : 'Recompra'} em ${fmt(s.exitPrice)} · ${s.resultPct >= 0 ? '+' : ''}${s.resultPct.toFixed(2)}%</b><span>${esc(s.exitReason || '')}</span></div>` : ''}
       <div class="reasons">${s.reasons.map((r) => `<span>${esc(r)}</span>`).join('')}</div>
     </article>`;
   }).join('');
@@ -78,7 +80,7 @@ function renderKpis() {
   $('k24').textContent = k.last24h ?? '—';
   $('kOpen').textContent = `${k.open ?? 0} em aberto · ${k.total ?? 0} no total`;
   $('kWin').textContent = k.winRate == null ? '—' : `${k.winRate.toFixed(0)}%`;
-  $('kWL').textContent = `${k.wins ?? 0} alvos · ${k.losses ?? 0} stops`;
+  $('kWL').textContent = `${k.wins ?? 0} ganhos · ${k.losses ?? 0} perdas · ${k.totalPct == null ? '—' : (k.totalPct >= 0 ? '+' : '') + k.totalPct.toFixed(1) + '% somado'}`;
   $('kScan').textContent = st.lastScan ? `última há ${Math.round((Date.now() - st.lastScan) / 1000)}s · ${st.scanMs} ms` : 'aguardando';
   $('tf').textContent = st.interval ? `tempo gráfico ${st.interval}` : '';
   $('meta').textContent = st.channels ? `alertas: ${['painel', ...st.channels].join(' · ')} · força mín. ${st.minScore}` : '—';

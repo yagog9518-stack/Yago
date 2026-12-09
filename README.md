@@ -18,10 +18,18 @@ com um painel web futurista em tempo real.
   | **Squeeze Bollinger** | Volatilidade comprimida que explode para um lado |
 - Dá uma **nota de 0 a 100** a cada sinal, com base em confirmações (tendência na EMA200, volume, MACD, candle), e só alerta acima de `MIN_SCORE`.
 - Cada alerta traz **entrada, alvo e stop** (calculados pelo ATR, risco:retorno 1:2) e os motivos.
-- **Acompanha o resultado** de cada sinal (bateu alvo, stop ou expirou) e mostra a taxa de acerto real no painel. Use esse número para ajustar `MIN_SCORE` e as estratégias.
+- **Avisa a hora de vender** cada oportunidade aberta:
+  | Aviso | Quando |
+  |---|---|
+  | 💰 **Hora de vender: alvo atingido** | O preço chegou no alvo, realize o lucro |
+  | 🛡️ **Proteja a operação** | O preço andou a seu favor o mesmo tanto que você arriscava: mova o stop para a entrada |
+  | 🛑 **Vender: stop atingido** | O preço chegou no stop (ou voltou à entrada, se protegida), saia e preserve o capital |
+  | ⚠️ **Sinal de saída** | Apareceu um sinal contrário antes do alvo: o mercado virou |
+  | ⏳ **Expirou** | 48 candles sem alvo nem stop |
+- **Mede o desempenho real**: ganhos, perdas e resultado somado de todas as oportunidades encerradas. Use esses números para ajustar `MIN_SCORE` e as estratégias.
 - Evita alertas repetidos (`COOLDOWN_MIN`).
 
-> ⚠️ **Importante:** nenhum robô consegue garantir lucro. Os sinais são análise técnica automática, e muitos vão dar stop. Teste primeiro sem dinheiro ou com valores pequenos, use sempre o stop e não opere alavancado sem experiência. O agente **só avisa, não executa ordens**.
+> ⚠️ **Importante:** o agente **só avisa, não executa ordens**: você decide e opera na sua corretora. Nenhum robô consegue garantir lucro. Os sinais são análise técnica automática, e muitos vão dar stop. Teste primeiro sem dinheiro ou com valores pequenos, use sempre o stop e não opere alavancado sem experiência.
 
 ## Rodar no seu computador
 
@@ -78,7 +86,8 @@ Se o painel ficar público na internet, defina `DASHBOARD_PASSWORD`.
 src/indicators.js   EMA, RSI, ATR, Bollinger, MACD
 src/strategies.js   estratégias e pontuação dos sinais
 src/market.js       dados da Binance + mercado simulado
-src/agent.js        loop 24/7, cooldown, acompanhamento de resultados
+src/positions.js    decide a hora de sair: alvo, stop, proteção, sinal contrário
+src/agent.js        loop 24/7, cooldown e alertas
 src/notifier.js     Telegram e Discord
 src/server.js       painel web, API e tempo real (SSE)
 public/             interface

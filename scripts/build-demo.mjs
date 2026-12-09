@@ -4,11 +4,11 @@ import fs from 'node:fs';
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const strip = (src) => src.replace(/^import .*$/gm, '').replace(/^export /gm, '');
 
-const engine = [read('src/indicators.js'), read('src/strategies.js'), read('src/market.js')].map(strip).join('\n');
+const engine = [read('src/indicators.js'), read('src/strategies.js'), read('src/market.js'), read('src/positions.js')].map(strip).join('\n');
 
 const shim = `
 // ---- Agente rodando no navegador (modo demonstração) ----
-const DEMO = { scanMs: 6000, minScore: 60, cooldownCandles: 8, expire: 48, interval: '15m' };
+const DEMO = { scanMs: 6000, minScore: 60, cooldownCandles: 8, interval: '15m' };
 const market = createMock();
 const listeners = {};
 const emit = (ev, data) => (listeners[ev] || []).forEach((fn) => fn({ data: JSON.stringify(data) }));
@@ -17,11 +17,10 @@ const startedAt = Date.now();
 let symbols = [];
 const log = (msg, level = 'info') => { const e = { t: Date.now(), level, msg }; st.logs.unshift(e); st.logs.length = Math.min(st.logs.length, 60); emit('log', e); };
 function stats() {
-  const closed = st.signals.filter((s) => s.status === 'ALVO' || s.status === 'STOP');
-  const wins = closed.filter((s) => s.status === 'ALVO').length;
-  st.stats = { total: st.signals.length, open: st.signals.filter((s) => s.status === 'ABERTO').length, wins,
-    losses: closed.length - wins, winRate: closed.length ? (wins / closed.length) * 100 : null, last24h: st.signals.length };
+  st.stats = { total: st.signals.length, open: st.signals.filter((s) => s.status === 'ABERTO').length,
+    last24h: st.signals.length, ...performance(st.signals) };
 }
+const EXIT_LOG = { ALVO: 'atingiu o ALVO ✅ hora de vender', STOP: 'atingiu o STOP ❌ hora de sair', SAIDA: 'sinal de SAÍDA ⚠️ o mercado virou', EXPIRADO: 'expirou ⏳', ZERO: 'voltou à entrada 🛡️ saída no zero a zero' };
 async function scan() {
   if (!symbols.length) symbols = await market.topSymbols(10);
   const tickers = await market.tickers(symbols);
@@ -29,17 +28,13 @@ async function scan() {
   for (const symbol of symbols) {
     const candles = await market.candles(symbol);
     const candleMs = candles[1].openTime - candles[0].openTime;
-    for (const s of st.signals) {
-      if (s.symbol !== symbol || s.status !== 'ABERTO') continue;
-      const after = candles.filter((c) => c.openTime > s.time);
-      for (const c of after) {
-        if (s.side === 'LONG' ? c.low <= s.stop : c.high >= s.stop) { s.status = 'STOP'; break; }
-        if (s.side === 'LONG' ? c.high >= s.target : c.low <= s.target) { s.status = 'ALVO'; break; }
-      }
-      if (s.status === 'ABERTO' && after.length >= DEMO.expire) s.status = 'EXPIRADO';
-      if (s.status !== 'ABERTO') { log(s.symbol + ' ' + s.strategy + ': ' + (s.status === 'ALVO' ? 'atingiu o ALVO ✅' : s.status === 'STOP' ? 'atingiu o STOP ❌' : 'expirou')); emit('update', s); }
-    }
     const { snapshot, signals } = analyze(symbol, candles);
+    for (const ev of updatePositions(st.signals, symbol, candles, signals)) {
+      const s = ev.signal;
+      log(ev.type === 'protect' ? s.symbol + ': andou a favor, mova o stop para a entrada 🛡️'
+        : s.symbol + ' ' + s.strategy + ': ' + EXIT_LOG[s.status === 'STOP' && s.protected ? 'ZERO' : s.status] + ' (' + (s.resultPct >= 0 ? '+' : '') + s.resultPct.toFixed(2) + '%)', 'signal');
+      emit('update', s);
+    }
     if (snapshot) st.market[symbol] = { ...snapshot, ...tickers[symbol], spark: candles.slice(-48).map((c) => c.close) };
     for (const sig of signals) {
       if (sig.score < DEMO.minScore) continue;

@@ -104,6 +104,9 @@ main { padding: 24px 32px 40px; max-width: 1500px; margin: 0 auto; }
 .reasons span { font-size: 11px; color: #b9c6dd; padding: 3px 8px; border-radius: 6px; background: rgba(139, 92, 255, 0.1); border: 1px solid rgba(139, 92, 255, 0.22); }
 .st { font-size: 10px; letter-spacing: 0.1em; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--muted); }
 .st.ALVO { color: var(--up); border-color: var(--up); } .st.STOP { color: var(--down); border-color: var(--down); }
+.st.SAIDA { color: var(--warn); border-color: var(--warn); } .st.prot { color: var(--up); border-color: rgba(43, 255, 163, 0.4); }
+.exit { margin-top: 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid currentColor; background: color-mix(in srgb, currentColor 8%, transparent); display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; font-size: 13px; }
+.exit b { font-weight: 600; } .exit span { color: var(--muted); font-size: 12px; }
 .st.ABERTO { color: var(--cyan); border-color: rgba(45, 226, 255, 0.5); }
 
 /* Market table */
