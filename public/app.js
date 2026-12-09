@@ -82,7 +82,7 @@ function renderKpis() {
   $('kWin').textContent = k.winRate == null ? '—' : `${k.winRate.toFixed(0)}%`;
   $('kWL').textContent = `${k.wins ?? 0} ganhos · ${k.losses ?? 0} perdas · ${k.totalPct == null ? '—' : (k.totalPct >= 0 ? '+' : '') + k.totalPct.toFixed(1) + '% somado'}`;
   $('kScan').textContent = st.lastScan ? `última há ${Math.round((Date.now() - st.lastScan) / 1000)}s · ${st.scanMs} ms` : 'aguardando';
-  $('tf').textContent = st.interval ? `tempo gráfico ${st.interval}` : '';
+  $('tf').textContent = st.interval ? `${st.strategy ? st.strategy + ' · ' : ''}${st.interval}` : '';
   $('meta').textContent = st.channels ? `alertas: ${['painel', ...st.channels].join(' · ')} · força mín. ${st.minScore}` : '—';
 }
 

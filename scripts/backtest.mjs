@@ -1,14 +1,16 @@
 // Backtest: roda o agente sobre o histórico real da Binance, candle a candle,
 // com o mesmo código de estratégias e de saídas usado ao vivo.
 //
-// Uso:  node scripts/backtest.mjs [--months 12] [--interval 15m] [--fee 0.1]
-//       [--symbols BTCUSDT,ETHUSDT] [--data data/history] [--out docs/backtest.json]
+// Uso:  node scripts/backtest.mjs [--strategy classic|fib] [--months 12] [--interval 15m]
+//       [--fee 0.1] [--symbols BTCUSDT,ETHUSDT] [--data data/history] [--out docs/backtest.json]
+// --strategy fib usa candles de 15m e monta os gráficos de 1h e diário a partir deles.
 // Baixa os arquivos mensais de data.binance.vision na primeira execução.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { analyze } from '../src/strategies.js';
 import { updatePositions } from '../src/positions.js';
+import { analyzeFib, aggregate, FIB } from '../src/fibonacci.js';
 
 const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,7 +18,9 @@ const arg = (name, def) => {
 };
 const SYMBOLS = arg('symbols', 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT').split(',');
 const MONTHS = +arg('months', 12);
-const INTERVAL = arg('interval', '15m');
+const STRATEGY = arg('strategy', 'classic');
+const FIB_OPT = { ...FIB, stopFib: +arg('fib-stop', FIB.stopFib), targetExt: +arg('fib-target', FIB.targetExt) };
+const INTERVAL = STRATEGY === 'fib' ? '15m' : arg('interval', '15m');
 const FEE = +arg('fee', 0.1); // % por ordem (entrada + saída = 2x)
 const DATA = arg('data', 'data/history');
 const OUT = arg('out', 'docs/backtest.json');
@@ -46,15 +50,16 @@ function unzipSingle(buf) {
 
 async function loadCsv(symbol, month) {
   fs.mkdirSync(DATA, { recursive: true });
-  const file = path.join(DATA, `${symbol}-${INTERVAL}-${month}.csv`);
-  if (!fs.existsSync(file)) {
+  const base = path.join(DATA, `${symbol}-${INTERVAL}-${month}`);
+  if (fs.existsSync(base + '.csv')) return fs.readFileSync(base + '.csv', 'utf8');
+  if (!fs.existsSync(base + '.zip')) {
     const url = `https://data.binance.vision/data/spot/monthly/klines/${symbol}/${INTERVAL}/${symbol}-${INTERVAL}-${month}.zip`;
     const res = await fetch(url);
     if (res.status === 404) return ''; // moeda ainda não listada nesse mês
     if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar ${url}`);
-    fs.writeFileSync(file, unzipSingle(Buffer.from(await res.arrayBuffer())));
+    fs.writeFileSync(base + '.zip', Buffer.from(await res.arrayBuffer()));
   }
-  return fs.readFileSync(file, 'utf8');
+  return unzipSingle(fs.readFileSync(base + '.zip'));
 }
 
 const ms = (t) => (t > 1e14 ? Math.floor(t / 1000) : t); // desde 2025 a Binance usa microssegundos
@@ -74,7 +79,7 @@ async function candlesFor(symbol) {
 // --- simulação -----------------------------------------------------------
 function simulate(symbol, candles, fresh, minScore) {
   const open = [], done = [];
-  const lastTaken = {};
+  const lastTaken = {}, setups = new Set();
   for (let i = LOOKBACK; i <= candles.length; i++) {
     const sigs = fresh[i] || [];
     if (open.length) {
@@ -83,6 +88,7 @@ function simulate(symbol, candles, fresh, minScore) {
     }
     for (const s of sigs) {
       if (s.score < minScore) continue;
+      if (s.setupId) { if (setups.has(s.setupId)) continue; setups.add(s.setupId); } // uma entrada por setup
       const key = s.strategy + s.side;
       if (lastTaken[key] != null && i - lastTaken[key] < COOLDOWN_CANDLES) continue;
       lastTaken[key] = i;
@@ -127,9 +133,22 @@ for (const symbol of SYMBOLS) {
   period.to = Math.max(period.to, candles.at(-1).closeTime);
   buyHold[symbol] = ((candles.at(-1).close - candles[0].open) / candles[0].open) * 100;
   const fresh = [];
-  for (let i = LOOKBACK; i <= candles.length; i++) {
-    const { signals } = analyze(symbol, candles.slice(i - LOOKBACK, i));
-    if (signals.length) fresh[i] = signals;
+  if (STRATEGY === 'fib') {
+    // gráficos de 1h e diário montados a partir do 15m; só entram candles já fechados
+    const h1 = aggregate(candles, 36e5), d1 = aggregate(candles, 864e5);
+    let hj = 0, dj = 0;
+    for (let i = LOOKBACK; i <= candles.length; i++) {
+      const now = candles[i - 1].closeTime;
+      while (hj < h1.length && h1[hj].closeTime <= now) hj++;
+      while (dj < d1.length && d1[dj].closeTime <= now) dj++;
+      const { signals } = analyzeFib(symbol, candles.slice(i - 30, i), h1.slice(Math.max(0, hj - 200), hj), d1.slice(Math.max(0, dj - 80), dj), FIB_OPT);
+      if (signals.length) fresh[i] = signals;
+    }
+  } else {
+    for (let i = LOOKBACK; i <= candles.length; i++) {
+      const { signals } = analyze(symbol, candles.slice(i - LOOKBACK, i));
+      if (signals.length) fresh[i] = signals;
+    }
   }
   for (const th of THRESHOLDS) (all[th] ??= []).push(...simulate(symbol, candles, fresh, th));
   process.stderr.write(`${symbol}: ${candles.length} candles (${((Date.now() - t0) / 1000).toFixed(0)}s)\n`);
@@ -161,7 +180,7 @@ fs.writeFileSync(OUT, JSON.stringify(report));
 
 // resumo no terminal
 const f = (x, d = 2) => (x == null ? '—' : x.toFixed(d));
-console.log(`\nBacktest ${report.from.slice(0, 10)} → ${report.to.slice(0, 10)} · ${INTERVAL} · taxa ${FEE}%/ordem · ${SYMBOLS.length} moedas\n`);
+console.log(`\nBacktest [${STRATEGY}] ${report.from.slice(0, 10)} → ${report.to.slice(0, 10)} · ${INTERVAL} · taxa ${FEE}%/ordem · ${SYMBOLS.length} moedas\n`);
 console.log('Nota mín | Lado  | Operações | Acerto | Média/op | Soma    | Fator lucro | Pior queda');
 for (const th of THRESHOLDS) {
   for (const [side, m] of Object.entries(report.byThreshold[th].side)) {

@@ -45,8 +45,8 @@ export function updatePositions(signals, symbol, candles, fresh = []) {
         s.stop = s.entry;
         events.push({ type: 'protect', signal: s });
       }
-      if (s.candlesSeen >= EXPIRE_CANDLES) {
-        close('EXPIRADO', c.close, c.closeTime, `Sem alvo nem stop em ${EXPIRE_CANDLES} candles`);
+      if (s.candlesSeen >= (s.expireCandles ?? EXPIRE_CANDLES)) {
+        close('EXPIRADO', c.close, c.closeTime, `Sem alvo nem stop em ${s.expireCandles ?? EXPIRE_CANDLES} candles`);
         break;
       }
     }

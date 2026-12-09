@@ -4,11 +4,11 @@ import fs from 'node:fs';
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const strip = (src) => src.replace(/^import .*$/gm, '').replace(/^export /gm, '');
 
-const engine = [read('src/indicators.js'), read('src/strategies.js'), read('src/market.js'), read('src/positions.js')].map(strip).join('\n');
+const engine = [read('src/indicators.js'), read('src/strategies.js'), read('src/market.js'), read('src/positions.js'), read('src/fibonacci.js')].map(strip).join('\n');
 
 const shim = `
 // ---- Agente rodando no navegador (modo demonstração) ----
-const DEMO = { scanMs: 6000, minScore: 60, cooldownCandles: 8, interval: '15m' };
+const DEMO = { scanMs: 3000, minScore: 60, cooldownCandles: 8, interval: '15m · 1h · 1d' };
 const market = createMock();
 const listeners = {};
 const emit = (ev, data) => (listeners[ev] || []).forEach((fn) => fn({ data: JSON.stringify(data) }));
@@ -26,9 +26,10 @@ async function scan() {
   const tickers = await market.tickers(symbols);
   let found = 0;
   for (const symbol of symbols) {
-    const candles = await market.candles(symbol);
+    const candles = await market.candles(symbol, '15m', 100);
+    const h1 = await market.candles(symbol, '1h', 200), d1 = await market.candles(symbol, '1d', 80);
     const candleMs = candles[1].openTime - candles[0].openTime;
-    const { snapshot, signals } = analyze(symbol, candles);
+    const { snapshot, signals } = analyzeFib(symbol, candles, h1, d1);
     for (const ev of updatePositions(st.signals, symbol, candles, signals)) {
       const s = ev.signal;
       log(ev.type === 'protect' ? s.symbol + ': andou a favor, mova o stop para a entrada 🛡️'
@@ -38,6 +39,7 @@ async function scan() {
     if (snapshot) st.market[symbol] = { ...snapshot, ...tickers[symbol], spark: candles.slice(-48).map((c) => c.close) };
     for (const sig of signals) {
       if (sig.score < DEMO.minScore) continue;
+      if (st.signals.some((s) => s.symbol === sig.symbol && s.setupId === sig.setupId)) continue;
       if (st.signals.some((s) => s.symbol === sig.symbol && s.strategy === sig.strategy && s.side === sig.side && sig.time - s.time < DEMO.cooldownCandles * candleMs)) continue;
       const full = { ...sig, id: symbol + '-' + sig.strategy + '-' + sig.time, createdAt: Date.now(), status: 'ABERTO', interval: DEMO.interval };
       st.signals.unshift(full); found++;
@@ -46,7 +48,7 @@ async function scan() {
     }
   }
   stats();
-  st.status = { source: 'Simulado (demo)', interval: DEMO.interval, symbols: symbols.length, lastScan: Date.now(), scanMs: 1,
+  st.status = { source: 'Simulado (demo)', interval: DEMO.interval, strategy: 'Fibonacci + S/R', symbols: symbols.length, lastScan: Date.now(), scanMs: 1,
     nextScan: Date.now() + DEMO.scanMs, startedAt, channels: [], minScore: DEMO.minScore };
   emit('scan', { status: st.status, stats: st.stats, market: st.market });
   if (!found) log('Varredura concluída: ' + symbols.length + ' ativos, nenhuma oportunidade nova');
@@ -57,7 +59,7 @@ window.fetch = async (url) => ({ json: async () => url === '/api/test-alert' ? {
   : structuredClone({ signals: st.signals, market: st.market, stats: st.stats, status: st.status, logs: st.logs }) });
 window.alert = (msg) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 4000); };
 // Pré-aquece: simula algumas horas de mercado para o painel já abrir com histórico
-(async () => { for (let i = 0; i < 40; i++) await scan(); log('Modo demonstração: mercado simulado, avançando 1 candle de 15 min a cada 6 s', 'warn'); setInterval(scan, DEMO.scanMs); })();
+(async () => { for (let i = 0; i < 400; i++) await scan(); log('Modo demonstração: mercado simulado, avançando 1 candle de 15 min a cada 3 s', 'warn'); setInterval(scan, DEMO.scanMs); })();
 `;
 
 let html = read('public/index.html');

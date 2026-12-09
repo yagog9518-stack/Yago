@@ -22,6 +22,7 @@ const cfg = {
   port: +(env.PORT || 8080),
   symbols: (env.SYMBOLS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
   topN: +(env.TOP_N || 25),
+  strategy: (env.STRATEGY || 'fib').toLowerCase() === 'classic' ? 'classic' : 'fib',
   interval: env.INTERVAL || '15m',
   scanEvery: Math.max(15, +(env.SCAN_EVERY || 60)),
   minScore: +(env.MIN_SCORE || 65),

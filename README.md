@@ -9,7 +9,12 @@ com um painel web futurista em tempo real.
 ## O que ele faz
 
 - A cada 60 s (configurável), baixa candles da **Binance** (dados públicos, sem chave de API) das moedas escolhidas ou das 25 de maior volume.
-- Roda 4 estratégias, nos dois sentidos (alta e baixa):
+- Estratégia padrão (`STRATEGY=fib`): **Fibonacci + suporte/resistência em 3 tempos gráficos**
+  1. **Diário — tendência macro:** só procura compras com preço acima da média de 50 dias e média de 20 acima da de 50 (vendas no inverso). Mercado lateral = sem entradas.
+  2. **1 hora — estrutura:** acha o último impulso (topo/fundo confirmado e a origem nas 48h anteriores), traça Fibonacci 38,2 / 50 / 61,8 / 78,6% e marca os suportes e resistências anteriores que coincidem com esses níveis.
+  3. **15 minutos — entrada:** o preço toca um nível e o candle fecha rejeitando (acima do nível e da máxima anterior; inverso na venda).
+  4. **Stop** logo além de 78,6%, **alvo** no topo/fundo do impulso; só entra com retorno/risco ≥ 1,5 e alvo ≥ 1%. Uma entrada por setup.
+- Estratégia alternativa (`STRATEGY=classic`), em um só tempo gráfico (`INTERVAL`), com 4 gatilhos nos dois sentidos:
   | Estratégia | Gatilho |
   |---|---|
   | **Reversão RSI** | RSI sai da sobrevenda (<30) ou da sobrecompra (>70) |
@@ -35,7 +40,18 @@ com um painel web futurista em tempo real.
 
 `npm run backtest` roda o agente sobre o histórico real da Binance, candle a candle, com o mesmo código usado ao vivo e taxa de 0,1% por ordem. Opções: `--interval 4h --months 72 --symbols BTCUSDT,ETHUSDT`.
 
-Resultado nas 10 moedas padrão (nota mínima 65, mesma quantia em cada operação):
+**Fibonacci + S/R** (`npm run backtest -- --strategy fib --months 72`), dez/2020 a nov/2026, 10 moedas:
+
+| Variação | Compra | Venda | Anos positivos |
+|---|---|---|---|
+| Stop 78,6%, alvo no topo (padrão) | 2.318 op., **−0,46%/op** | 2.803 op., **−0,17%/op** | 1 de 12 |
+| Stop 78,6%, alvo 127,2% | 4.178 op., −0,21%/op | 4.995 op., −0,15%/op | 1 de 12 |
+| Stop 100%, alvo no topo | 200 op., −0,35%/op | 249 op., −0,23%/op | 4 de 12 |
+| Stop 100%, alvo 127,2% | 2.024 op., −0,24%/op | 2.410 op., −0,14%/op | 2 de 12 |
+
+As variações foram escolhidas olhando só 2021–2023; como nenhuma foi positiva nem nesse período, não havia candidata para confirmar em 2024–2026. **Resultado: a estratégia, como definida, perde dinheiro.**
+
+**Clássica** — resultado nas 10 moedas padrão (nota mínima 65, mesma quantia em cada operação):
 
 | Tempo gráfico | Período | Compra (LONG) | Venda (SHORT) |
 |---|---|---|---|
@@ -87,7 +103,8 @@ Se o painel ficar público na internet, defina `DASHBOARD_PASSWORD`.
 |---|---|---|
 | `SYMBOLS` | *(vazio)* | Pares a monitorar, ex. `BTCUSDT,ETHUSDT`. Vazio = top `TOP_N` por volume |
 | `TOP_N` | 25 | Quantidade de moedas quando `SYMBOLS` está vazio |
-| `INTERVAL` | 15m | Tempo gráfico: 5m, 15m, 1h, 4h, 1d… |
+| `STRATEGY` | fib | `fib` (Fibonacci + S/R) ou `classic` |
+| `INTERVAL` | 15m | Tempo gráfico da estratégia `classic`: 5m, 15m, 1h, 4h, 1d… |
 | `SCAN_EVERY` | 60 | Segundos entre varreduras (mín. 15) |
 | `MIN_SCORE` | 65 | Força mínima para alertar. Suba para receber menos alertas e mais filtrados |
 | `COOLDOWN_MIN` | 120 | Minutos sem repetir o alerta da mesma moeda e estratégia |
@@ -100,7 +117,8 @@ Se o painel ficar público na internet, defina `DASHBOARD_PASSWORD`.
 
 ```
 src/indicators.js   EMA, RSI, ATR, Bollinger, MACD
-src/strategies.js   estratégias e pontuação dos sinais
+src/fibonacci.js    estratégia Fibonacci + S/R (diário, 1h, 15m)
+src/strategies.js   estratégia clássica e pontuação dos sinais
 src/market.js       dados da Binance + mercado simulado
 src/positions.js    decide a hora de sair: alvo, stop, proteção, sinal contrário
 src/agent.js        loop 24/7, cooldown e alertas

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { analyze } from './strategies.js';
+import { analyzeFib } from './fibonacci.js';
 import { formatSignal, formatExit } from './notifier.js';
 import { updatePositions, performance } from './positions.js';
 
@@ -25,6 +26,7 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
   };
 
   let symbols = [];
+  const interval = () => (cfg.strategy === 'fib' ? '15m · 1h · 1d' : cfg.interval);
   let running = false;
   const startedAt = Date.now();
 
@@ -53,6 +55,7 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
 
   function onCooldown(sig) {
     const limit = Date.now() - cfg.cooldownMin * 60_000;
+    if (sig.setupId && state.signals.some((s) => s.symbol === sig.symbol && s.setupId === sig.setupId)) return true; // uma entrada por setup
     return state.signals.some((s) => s.symbol === sig.symbol && s.strategy === sig.strategy
       && s.side === sig.side && (s.createdAt > limit || s.time === sig.time));
   }
@@ -67,15 +70,25 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
 
     for (const symbol of symbols) {
       try {
-        const candles = await market.candles(symbol, cfg.interval, 300);
-        const { snapshot, signals } = analyze(symbol, candles);
+        let candles, result;
+        if (cfg.strategy === 'fib') {
+          // 15m para a entrada, 1h para Fibonacci e S/R, diário para a tendência macro
+          candles = await market.candles(symbol, '15m', 100);
+          const h1 = await market.candles(symbol, '1h', 200);
+          const d1 = await market.candles(symbol, '1d', 80);
+          result = analyzeFib(symbol, candles, h1, d1);
+        } else {
+          candles = await market.candles(symbol, cfg.interval, 300);
+          result = analyze(symbol, candles);
+        }
+        const { snapshot, signals } = result;
         trackOutcomes(symbol, candles, signals);
         if (snapshot) state.market[symbol] = { ...snapshot, ...tickers[symbol], spark: candles.slice(-48).map((c) => c.close) };
 
         for (const sig of signals) {
           if (sig.score < cfg.minScore || onCooldown(sig)) continue;
           if (!cfg.allowShort && sig.side === 'SHORT') continue;
-          const full = { ...sig, id: `${symbol}-${sig.strategy}-${sig.time}`, createdAt: Date.now(), status: 'ABERTO', interval: cfg.interval };
+          const full = { ...sig, id: `${symbol}-${sig.strategy}-${sig.time}`, createdAt: Date.now(), status: 'ABERTO', interval: interval() };
           state.signals.unshift(full);
           found++;
           log(`OPORTUNIDADE ${full.side} ${symbol} (${full.strategy}, força ${full.score})`, 'signal');
@@ -91,7 +104,7 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
     computeStats();
     save();
     state.status = {
-      source: market.name, interval: cfg.interval, symbols: symbols.length, lastScan: Date.now(),
+      source: market.name, interval: interval(), strategy: cfg.strategy === 'fib' ? 'Fibonacci + S/R' : 'Clássica', symbols: symbols.length, lastScan: Date.now(),
       scanMs: Date.now() - t0, nextScan: Date.now() + cfg.scanEvery * 1000, startedAt,
       channels: notifier.channels, minScore: cfg.minScore, errors,
     };
@@ -111,7 +124,7 @@ export function createAgent({ cfg, market, notifier, dataDir }) {
     bus, state, log,
     start() {
       running = true;
-      log(`Agente iniciado — fonte: ${market.name}, tempo gráfico ${cfg.interval}, varredura a cada ${cfg.scanEvery}s`);
+      log(`Agente iniciado — fonte: ${market.name}, estratégia ${cfg.strategy === 'fib' ? 'Fibonacci + S/R (15m · 1h · 1d)' : `clássica (${cfg.interval})`}, varredura a cada ${cfg.scanEvery}s`);
       if (!notifier.channels.length) log('Nenhum canal externo configurado (Telegram/Discord). Alertas só no painel.', 'warn');
       // Recarrega a lista de "top moedas" a cada 6h
       setInterval(() => { if (!cfg.symbols.length) symbols = []; }, 6 * 3600_000).unref();

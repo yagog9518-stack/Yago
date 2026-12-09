@@ -480,7 +480,7 @@ const parseKline = (k) => ({
   volume: +k[5], closeTime: k[6],
 });
 
-const STABLE = /^(USDC|FDUSD|TUSD|BUSD|DAI|USDP|EUR|AEUR|USDE|XUSD|PAXG|WBTC)USDT$/;
+const STABLE = /^(USDC|FDUSD|TUSD|BUSD|DAI|USDP|EUR|AEUR|USDE|XUSD|PAXG|WBTC|USD1|RLUSD|PYUSD|USDS|BFUSD|EURI|XAUT)USDT$/;
 
 function createBinance() {
   return {
@@ -513,43 +513,62 @@ const BASE = { BTCUSDT: 97000, ETHUSDT: 3600, SOLUSDT: 210, BNBUSDT: 690, XRPUSD
   DOGEUSDT: 0.39, AVAXUSDT: 48, LINKUSDT: 24, DOTUSDT: 8.6 };
 
 function createMock(intervalMs = 15 * 60_000) {
+  const HIST = 6000; // ~62 dias de 15m, para haver gráfico diário suficiente
+  const PERIOD = { '15m': intervalMs, '1h': 36e5, '1d': 864e5 };
   const series = {};
   const rand = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  function step(out, p, t, rnd) {
+    const drift = Math.sin(out.length / 400) * 0.0006 + Math.sin(out.length / 40) * 0.0008;
+    const shock = (rnd() - 0.5) * 0.008 + (rnd() < 0.02 ? (rnd() - 0.45) * 0.03 : 0);
+    const close = p * (1 + drift + shock);
+    const hi = Math.max(p, close) * (1 + rnd() * 0.003);
+    const lo = Math.min(p, close) * (1 - rnd() * 0.003);
+    const volume = 1000 * (0.6 + rnd()) * (Math.abs(shock) > 0.01 ? 3.5 : 1);
+    return { openTime: t, open: p, high: hi, low: lo, close, volume, closeTime: t + intervalMs - 1 };
+  }
   const gen = (symbol) => {
     const rnd = rand([...symbol].reduce((a, c) => a + c.charCodeAt(0), 7) * 9973);
     let p = BASE[symbol] ?? 10;
     const out = [];
-    const start = Date.now() - 300 * intervalMs;
-    for (let i = 0; i < 300; i++) out.push(step(out, p, start + i * intervalMs, rnd)), (p = out[i].close);
+    const start = Math.floor((Date.now() - HIST * intervalMs) / intervalMs) * intervalMs;
+    for (let i = 0; i < HIST; i++) { out.push(step(out, p, start + i * intervalMs, rnd)); p = out[i].close; }
     return { rnd, out };
   };
-  function step(out, p, t, rnd) {
-    const drift = Math.sin(out.length / 40) * 0.0012;
-    const shock = (rnd() - 0.5) * 0.012 + (rnd() < 0.03 ? (rnd() - 0.4) * 0.05 : 0);
-    const close = p * (1 + drift + shock);
-    const hi = Math.max(p, close) * (1 + rnd() * 0.004);
-    const lo = Math.min(p, close) * (1 - rnd() * 0.004);
-    const volume = 1000 * (0.6 + rnd()) * (Math.abs(shock) > 0.015 ? 3.5 : 1);
-    return { openTime: t, open: p, high: hi, low: lo, close, volume, closeTime: t + intervalMs - 1 };
-  }
+  const get = (symbol) => (series[symbol] ??= gen(symbol));
   const advance = (symbol) => {
-    const s = (series[symbol] ??= gen(symbol));
+    const s = get(symbol);
     const lastC = s.out[s.out.length - 1];
     s.out.push(step(s.out, lastC.close, lastC.closeTime + 1, s.rnd));
     s.out.shift();
-    return s.out;
+  };
+  const aggregate = (candles, period) => {
+    const out = [];
+    for (const c of candles) {
+      const start = Math.floor(c.openTime / period) * period;
+      let cur = out[out.length - 1];
+      if (!cur || cur.openTime !== start) out.push(cur = { ...c, openTime: start, closeTime: start + period - 1, volume: 0 });
+      cur.high = Math.max(cur.high, c.high); cur.low = Math.min(cur.low, c.low); cur.close = c.close; cur.volume += c.volume;
+    }
+    const lastClose = candles[candles.length - 1].closeTime;
+    return out.filter((c) => c.closeTime <= lastClose); // só candles fechados
   };
   return {
     name: 'Simulado',
     async topSymbols(n) { return Object.keys(BASE).slice(0, n); },
     async tickers(symbols) {
       return Object.fromEntries(symbols.map((sym) => {
-        const s = (series[sym] ??= gen(sym)).out;
+        const s = get(sym).out;
         const now = s[s.length - 1].close, ago = s[s.length - 97].close;
         return [sym, { price: now, change24h: ((now - ago) / ago) * 100, quoteVolume: 1e8 * (1 + s.length % 7) }];
       }));
     },
-    async candles(symbol) { return advance(symbol).slice(); },
+    // O 15m avança 1 candle por chamada; 1h e 1d são montados a partir dele
+    async candles(symbol, interval = '15m', limit = 300) {
+      if (interval === '15m' || !PERIOD[interval]) advance(symbol);
+      const base = get(symbol).out;
+      const data = interval === '15m' || !PERIOD[interval] ? base : aggregate(base, PERIOD[interval]);
+      return data.slice(-limit).map((c) => ({ ...c }));
+    },
   };
 }
 
@@ -600,8 +619,8 @@ function updatePositions(signals, symbol, candles, fresh = []) {
         s.stop = s.entry;
         events.push({ type: 'protect', signal: s });
       }
-      if (s.candlesSeen >= EXPIRE_CANDLES) {
-        close('EXPIRADO', c.close, c.closeTime, `Sem alvo nem stop em ${EXPIRE_CANDLES} candles`);
+      if (s.candlesSeen >= (s.expireCandles ?? EXPIRE_CANDLES)) {
+        close('EXPIRADO', c.close, c.closeTime, `Sem alvo nem stop em ${s.expireCandles ?? EXPIRE_CANDLES} candles`);
         break;
       }
     }
@@ -626,9 +645,135 @@ function performance(signals) {
   };
 }
 
+// Estratégia "Fibonacci + Suporte/Resistência" em 3 tempos gráficos:
+//   1d  -> tendência macro (só compra em alta, só vende em baixa)
+//   1h  -> último impulso, níveis de Fibonacci e suportes/resistências
+//   15m -> gatilho de entrada (rejeição no nível)
+// Recebe apenas candles FECHADOS de cada tempo gráfico.
+
+
+const FIB = { stopFib: 0.786, targetExt: 0, minRR: 1.5, minTargetPct: 1, pivot: 3, impulseLookback: 48, minImpulseAtr: 3, expireCandles: 96 };
+
+// Agrupa candles em um tempo gráfico maior (ex.: 15m -> 1h). Usado no backtest.
+function aggregate(candles, periodMs) {
+  const out = [];
+  let cur = null;
+  for (const c of candles) {
+    const start = Math.floor(c.openTime / periodMs) * periodMs;
+    if (!cur || cur.openTime !== start) {
+      cur = { openTime: start, closeTime: start + periodMs - 1, open: c.open, high: c.high, low: c.low, close: c.close, volume: 0 };
+      out.push(cur);
+    }
+    cur.high = Math.max(cur.high, c.high);
+    cur.low = Math.min(cur.low, c.low);
+    cur.close = c.close;
+    cur.volume += c.volume;
+  }
+  return out;
+}
+
+// Topos e fundos confirmados (n candles de cada lado)
+function pivots(c, n = FIB.pivot) {
+  const out = [];
+  for (let i = n; i < c.length - n; i++) {
+    let hi = true, lo = true;
+    for (let k = 1; k <= n; k++) {
+      if (c[i - k].high >= c[i].high || c[i + k].high > c[i].high) hi = false;
+      if (c[i - k].low <= c[i].low || c[i + k].low < c[i].low) lo = false;
+    }
+    if (hi) out.push({ i, type: 'H', price: c[i].high, time: c[i].openTime });
+    if (lo) out.push({ i, type: 'L', price: c[i].low, time: c[i].openTime });
+  }
+  return out;
+}
+
+function macroTrend(d1) {
+  if (d1.length < 55) return null;
+  const close = d1.map((c) => c.close);
+  const e20 = ema(close, 20), e50 = ema(close, 50);
+  const price = last(close);
+  if (price > last(e50) && last(e20) > last(e50)) return { dir: 'ALTA', strong: last(e20) > last(e20, 5) };
+  if (price < last(e50) && last(e20) < last(e50)) return { dir: 'BAIXA', strong: last(e20) < last(e20, 5) };
+  return { dir: 'LATERAL', strong: false };
+}
+
+const fmtPct = (x) => `${(x * 100).toFixed(1).replace('.', ',')}%`;
+
+function analyzeFib(symbol, m15, h1, d1, opt = FIB) {
+  if (m15.length < 3 || h1.length < 60) return { snapshot: null, signals: [] };
+  const trend = macroTrend(d1);
+  const c = last(m15), p = last(m15, 1);
+  const a1 = last(atr(h1.map((x) => x.high), h1.map((x) => x.low), h1.map((x) => x.close), 14));
+  const snapshot = {
+    symbol, price: c.close, trend: trend?.dir ?? 'LATERAL',
+    rsi: last(rsi(h1.map((x) => x.close), 14)), atrPct: (a1 / c.close) * 100,
+  };
+  if (!trend || trend.dir === 'LATERAL') return { snapshot, signals: [] };
+
+  const long = trend.dir === 'ALTA';
+  const piv = pivots(h1, opt.pivot);
+  // Extremo do impulso: último topo (em alta) ou último fundo (em baixa) confirmado
+  const ext = [...piv].reverse().find((x) => x.type === (long ? 'H' : 'L'));
+  if (!ext) return { snapshot, signals: [] };
+
+  // Origem do impulso: menor mínima (ou maior máxima) nas 48h anteriores ao extremo
+  const before = h1.slice(Math.max(0, ext.i - opt.impulseLookback), ext.i);
+  if (!before.length) return { snapshot, signals: [] };
+  const origin = long ? Math.min(...before.map((x) => x.low)) : Math.max(...before.map((x) => x.high));
+  const range = Math.abs(ext.price - origin);
+  if (range < opt.minImpulseAtr * a1) return { snapshot, signals: [] };
+
+  // Setup ainda válido: depois do extremo, o preço não fez novo extremo nem rompeu a origem
+  const after = h1.slice(ext.i + 1);
+  if (long ? after.some((x) => x.high > ext.price || x.low < origin) : after.some((x) => x.low < ext.price || x.high > origin)) {
+    return { snapshot, signals: [] };
+  }
+
+  const dir = long ? 1 : -1;
+  const lv = (x) => ext.price - dir * x * range; // nível de retração
+  const tol = 0.3 * a1;
+  const srLevels = piv.filter((x) => x.i !== ext.i && x.i < ext.i).map((x) => x.price);
+
+  // Gatilho no 15m: tocou o nível e fechou rejeitando (acima do nível e da máxima anterior)
+  const rejected = long ? c.close > c.open && c.close > p.high : c.close < c.open && c.close < p.low;
+  if (!rejected) return { snapshot, signals: [] };
+  if (long ? c.low <= lv(opt.stopFib) : c.high >= lv(opt.stopFib)) return { snapshot, signals: [] };
+
+  const x = [0.618, 0.5, 0.382].find((f) => (long
+    ? c.low <= lv(f) + 0.1 * a1 && c.close > lv(f)
+    : c.high >= lv(f) - 0.1 * a1 && c.close < lv(f)));
+  if (x == null) return { snapshot, signals: [] };
+
+  const entry = c.close;
+  const stop = lv(opt.stopFib) - dir * 0.1 * a1;
+  const target = lv(-opt.targetExt); // 0 = topo/fundo do impulso; 0,272 = extensão de 127,2%
+  const risk = Math.abs(entry - stop), reward = Math.abs(target - entry);
+  const targetPct = (reward / entry) * 100;
+  if (reward / risk < opt.minRR || targetPct < opt.minTargetPct) return { snapshot, signals: [] };
+
+  const confluence = srLevels.some((s) => Math.abs(s - lv(x)) <= tol);
+  const body = (long ? c.close - c.low : c.high - c.close) / ((c.high - c.low) || 1);
+  const reasons = [`Tendência diária de ${long ? 'alta' : 'baixa'}`, `Recuo até Fibonacci ${fmtPct(x)} do impulso de 1h`];
+  let score = 50;
+  if (confluence) { score += 20; reasons.push(`${long ? 'Suporte' : 'Resistência'} anterior no mesmo nível`); }
+  if (x >= 0.5) { score += 10; reasons.push('Zona de ouro (50%–61,8%)'); }
+  if (trend.strong) { score += 10; reasons.push('Média diária de 20 inclinada a favor'); }
+  if (body > 0.6) { score += 10; reasons.push('Candle de 15m com rejeição forte'); }
+  reasons.push(`Retorno/risco ${(reward / risk).toFixed(1).replace('.', ',')}x`);
+
+  return {
+    snapshot,
+    signals: [{
+      symbol, strategy: 'Fibonacci + S/R', side: long ? 'LONG' : 'SHORT', score: Math.min(100, score), reasons,
+      entry, stop, target, targetPct, riskPct: (risk / entry) * 100,
+      time: c.closeTime, setupId: `${long ? 'L' : 'S'}${ext.time}`, expireCandles: opt.expireCandles, fibLevel: x,
+    }],
+  };
+}
+
 
 // ---- Agente rodando no navegador (modo demonstração) ----
-const DEMO = { scanMs: 6000, minScore: 60, cooldownCandles: 8, interval: '15m' };
+const DEMO = { scanMs: 3000, minScore: 60, cooldownCandles: 8, interval: '15m · 1h · 1d' };
 const market = createMock();
 const listeners = {};
 const emit = (ev, data) => (listeners[ev] || []).forEach((fn) => fn({ data: JSON.stringify(data) }));
@@ -646,9 +791,10 @@ async function scan() {
   const tickers = await market.tickers(symbols);
   let found = 0;
   for (const symbol of symbols) {
-    const candles = await market.candles(symbol);
+    const candles = await market.candles(symbol, '15m', 100);
+    const h1 = await market.candles(symbol, '1h', 200), d1 = await market.candles(symbol, '1d', 80);
     const candleMs = candles[1].openTime - candles[0].openTime;
-    const { snapshot, signals } = analyze(symbol, candles);
+    const { snapshot, signals } = analyzeFib(symbol, candles, h1, d1);
     for (const ev of updatePositions(st.signals, symbol, candles, signals)) {
       const s = ev.signal;
       log(ev.type === 'protect' ? s.symbol + ': andou a favor, mova o stop para a entrada 🛡️'
@@ -658,6 +804,7 @@ async function scan() {
     if (snapshot) st.market[symbol] = { ...snapshot, ...tickers[symbol], spark: candles.slice(-48).map((c) => c.close) };
     for (const sig of signals) {
       if (sig.score < DEMO.minScore) continue;
+      if (st.signals.some((s) => s.symbol === sig.symbol && s.setupId === sig.setupId)) continue;
       if (st.signals.some((s) => s.symbol === sig.symbol && s.strategy === sig.strategy && s.side === sig.side && sig.time - s.time < DEMO.cooldownCandles * candleMs)) continue;
       const full = { ...sig, id: symbol + '-' + sig.strategy + '-' + sig.time, createdAt: Date.now(), status: 'ABERTO', interval: DEMO.interval };
       st.signals.unshift(full); found++;
@@ -666,7 +813,7 @@ async function scan() {
     }
   }
   stats();
-  st.status = { source: 'Simulado (demo)', interval: DEMO.interval, symbols: symbols.length, lastScan: Date.now(), scanMs: 1,
+  st.status = { source: 'Simulado (demo)', interval: DEMO.interval, strategy: 'Fibonacci + S/R', symbols: symbols.length, lastScan: Date.now(), scanMs: 1,
     nextScan: Date.now() + DEMO.scanMs, startedAt, channels: [], minScore: DEMO.minScore };
   emit('scan', { status: st.status, stats: st.stats, market: st.market });
   if (!found) log('Varredura concluída: ' + symbols.length + ' ativos, nenhuma oportunidade nova');
@@ -677,7 +824,7 @@ window.fetch = async (url) => ({ json: async () => url === '/api/test-alert' ? {
   : structuredClone({ signals: st.signals, market: st.market, stats: st.stats, status: st.status, logs: st.logs }) });
 window.alert = (msg) => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 4000); };
 // Pré-aquece: simula algumas horas de mercado para o painel já abrir com histórico
-(async () => { for (let i = 0; i < 40; i++) await scan(); log('Modo demonstração: mercado simulado, avançando 1 candle de 15 min a cada 6 s', 'warn'); setInterval(scan, DEMO.scanMs); })();
+(async () => { for (let i = 0; i < 400; i++) await scan(); log('Modo demonstração: mercado simulado, avançando 1 candle de 15 min a cada 3 s', 'warn'); setInterval(scan, DEMO.scanMs); })();
 
 const $ = (id) => document.getElementById(id);
 let state = { signals: [], market: {}, stats: {}, status: {}, logs: [] };
@@ -763,7 +910,7 @@ function renderKpis() {
   $('kWin').textContent = k.winRate == null ? '—' : `${k.winRate.toFixed(0)}%`;
   $('kWL').textContent = `${k.wins ?? 0} ganhos · ${k.losses ?? 0} perdas · ${k.totalPct == null ? '—' : (k.totalPct >= 0 ? '+' : '') + k.totalPct.toFixed(1) + '% somado'}`;
   $('kScan').textContent = st.lastScan ? `última há ${Math.round((Date.now() - st.lastScan) / 1000)}s · ${st.scanMs} ms` : 'aguardando';
-  $('tf').textContent = st.interval ? `tempo gráfico ${st.interval}` : '';
+  $('tf').textContent = st.interval ? `${st.strategy ? st.strategy + ' · ' : ''}${st.interval}` : '';
   $('meta').textContent = st.channels ? `alertas: ${['painel', ...st.channels].join(' · ')} · força mín. ${st.minScore}` : '—';
 }
 
