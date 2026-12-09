@@ -1,3 +1,5 @@
 node_modules/
 .env
 data/*.json
+data/history/
+docs/backtest*.json

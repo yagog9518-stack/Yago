@@ -31,6 +31,22 @@ com um painel web futurista em tempo real.
 
 > ⚠️ **Importante:** o agente **só avisa, não executa ordens**: você decide e opera na sua corretora. Nenhum robô consegue garantir lucro. Os sinais são análise técnica automática, e muitos vão dar stop. Teste primeiro sem dinheiro ou com valores pequenos, use sempre o stop e não opere alavancado sem experiência.
 
+## Backtest: os resultados reais das estratégias
+
+`npm run backtest` roda o agente sobre o histórico real da Binance, candle a candle, com o mesmo código usado ao vivo e taxa de 0,1% por ordem. Opções: `--interval 4h --months 72 --symbols BTCUSDT,ETHUSDT`.
+
+Resultado nas 10 moedas padrão (nota mínima 65, mesma quantia em cada operação):
+
+| Tempo gráfico | Período | Compra (LONG) | Venda (SHORT) |
+|---|---|---|---|
+| 15m | 12 meses | 16.118 operações, **−0,23%/op** | 14.801 op., **−0,20%/op** |
+| 1h | 24 meses | 9.876 op., **−0,21%/op** | 9.469 op., **−0,16%/op** |
+| 4h | 6 anos | 8.118 op., **−0,22%/op** | 7.321 op., **−0,03%/op** |
+
+**Conclusão: com as regras atuais, nenhuma configuração mostra vantagem consistente.** Antes das taxas o resultado médio fica perto de zero, e as taxas viram prejuízo. Em 4h os lados ganham ou perdem conforme o mercado sobe ou cai no ano (compras foram bem em 2021, vendas em 2022), o que é seguir a maré e não uma vantagem da estratégia. A única exceção promissora é o *Squeeze Bollinger SHORT* em 4h (+0,47%/op, positivo em 5 de 6 anos), mas ela foi escolhida entre dezenas de combinações testadas e precisa ser confirmada em dados novos antes de qualquer uso com dinheiro.
+
+> Por isso, trate os alertas como **ferramenta de estudo**, não como sinal para operar.
+
 ## Rodar no seu computador
 
 Requer Node.js 20 ou superior. Não precisa instalar nenhuma dependência.
