@@ -1,7 +1,7 @@
 # NEXUS · Agente de oportunidades cripto 24/7
 
 Agente que varre o mercado de criptomoedas sem parar, detecta setups técnicos
-e te avisa na hora (**Telegram**, **Discord**, notificação no navegador + som),
+e te avisa na hora (**Telegram**, **Discord**, notificação no navegador, sem som),
 com um painel web futurista em tempo real.
 
 ![Painel](docs/painel.png)

@@ -925,20 +925,11 @@ setInterval(() => {
   if (state.status.lastScan) renderKpis();
 }, 1000);
 
-// Alertas no navegador + som
-function beep(up) {
-  try {
-    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = up ? 880 : 440; o.type = 'sine';
-    g.gain.setValueAtTime(0.15, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);
-    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.5);
-  } catch {}
-}
+// Alertas no navegador (sempre silenciosos)
 function notify(s) {
-  beep(s.side === 'LONG');
   if (window.Notification?.permission === 'granted') {
     new Notification(`${s.side === 'LONG' ? '🟢 COMPRA' : '🔴 VENDA'} ${s.symbol} · força ${s.score}`, {
-      body: `${s.strategy}\nEntrada ${fmt(s.entry)} · Alvo ${fmt(s.target)} · Stop ${fmt(s.stop)}`, tag: s.id,
+      body: `${s.strategy}\nEntrada ${fmt(s.entry)} · Alvo ${fmt(s.target)} · Stop ${fmt(s.stop)}`, tag: s.id, silent: true,
     });
   }
 }

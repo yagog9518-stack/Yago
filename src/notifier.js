@@ -53,7 +53,7 @@ export function createNotifier(cfg, log) {
       const res = await fetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ chat_id: cfg.telegramChatId, text, parse_mode: 'Markdown' }),
+        body: JSON.stringify({ chat_id: cfg.telegramChatId, text, parse_mode: 'Markdown', disable_notification: true }), // chega sem som
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`Telegram HTTP ${res.status}: ${await res.text()}`);
@@ -65,7 +65,7 @@ export function createNotifier(cfg, log) {
       const res = await fetch(cfg.discordWebhook, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ content: text.slice(0, 1990) }),
+        body: JSON.stringify({ content: text.slice(0, 1990), flags: 4096 }), // 4096 = sem notificação sonora
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`Discord HTTP ${res.status}`);
