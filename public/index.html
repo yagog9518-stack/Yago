@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NEXUS · Agente Cripto</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="grid-bg"></div>
+
+  <header class="top">
+    <div class="brand">
+      <div class="core"><span></span></div>
+      <div>
+        <h1>NEXUS</h1>
+        <p class="sub">agente de oportunidades · cripto</p>
+      </div>
+    </div>
+    <div class="status">
+      <div class="pill" id="live"><i></i><span>conectando</span></div>
+      <div class="meta mono" id="meta">—</div>
+      <button class="btn" id="notifyBtn" title="Ativar notificações no navegador">🔔 Notificações</button>
+      <button class="btn ghost" id="testBtn" title="Enviar mensagem de teste para Telegram/Discord">Testar alerta</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="kpi"><label>Ativos monitorados</label><b id="kSymbols">—</b><small id="kSource">—</small></div>
+      <div class="kpi"><label>Sinais em 24h</label><b id="k24">—</b><small id="kOpen">—</small></div>
+      <div class="kpi"><label>Taxa de acerto</label><b id="kWin">—</b><small id="kWL">—</small></div>
+      <div class="kpi"><label>Próxima varredura</label><b id="kNext" class="mono">—</b><small id="kScan">—</small></div>
+    </section>
+
+    <section class="cols">
+      <div class="panel feed">
+        <div class="panel-h">
+          <h2>Oportunidades</h2>
+          <div class="tabs" id="filters">
+            <button class="on" data-f="all">Todas</button>
+            <button data-f="ABERTO">Abertas</button>
+            <button data-f="LONG">Alta</button>
+            <button data-f="SHORT">Baixa</button>
+          </div>
+        </div>
+        <div id="signals" class="signals"><div class="empty">Varrendo o mercado… as oportunidades aparecerão aqui.</div></div>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <div class="panel-h"><h2>Radar de mercado</h2><span class="hint mono" id="tf"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Ativo</th><th>Preço</th><th>24h</th><th>RSI</th><th>Tendência</th><th></th></tr></thead>
+              <tbody id="market"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-h"><h2>Atividade do agente</h2></div>
+          <ul id="logs" class="logs mono"></ul>
+        </div>
+      </div>
+    </section>
+
+    <footer>Sinais gerados por análise técnica automática. Não são recomendação de investimento nem garantia de lucro — sempre use stop e arrisque só o que pode perder.</footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
