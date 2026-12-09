@@ -106,7 +106,7 @@ function beep(up) {
 }
 function notify(s) {
   beep(s.side === 'LONG');
-  if (Notification?.permission === 'granted') {
+  if (window.Notification?.permission === 'granted') {
     new Notification(`${s.side === 'LONG' ? '🟢 COMPRA' : '🔴 VENDA'} ${s.symbol} · força ${s.score}`, {
       body: `${s.strategy}\nEntrada ${fmt(s.entry)} · Alvo ${fmt(s.target)} · Stop ${fmt(s.stop)}`, tag: s.id,
     });
@@ -116,7 +116,10 @@ function updateNotifyBtn() {
   const p = window.Notification?.permission;
   $('notifyBtn').textContent = p === 'granted' ? '🔔 Ativas' : '🔔 Notificações';
 }
-$('notifyBtn').onclick = async () => { await Notification.requestPermission(); updateNotifyBtn(); };
+$('notifyBtn').onclick = async () => {
+  try { await window.Notification.requestPermission(); } catch { alert('Este navegador não permite notificações aqui.'); }
+  updateNotifyBtn();
+};
 $('testBtn').onclick = async () => {
   const r = await fetch('/api/test-alert', { method: 'POST' }).then((x) => x.json());
   alert(r.channels.length ? `Mensagem de teste enviada para: ${r.channels.join(', ')}` : 'Nenhum canal externo configurado. Defina TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env.');
